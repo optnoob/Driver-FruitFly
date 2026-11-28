@@ -1,0 +1,39 @@
+# --- connectome data: ~1.05 GB, redownloadable from data/sources.json -------
+data/malecns_v1/
+data/derived/
+!data/sources.json
+
+# --- Rust -------------------------------------------------------------------
+kernel/target/
+*.pdb
+
+# --- Python -----------------------------------------------------------------
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.so
+*.pyd
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+# build artefacts from `pip install -e .`
+*.egg-info/
+build/
+
+# --- editor / tooling state -------------------------------------------------
+.idea/
+.vscode/
+.claude/scheduled_tasks.lock
+
+# --- UI ---------------------------------------------------------------------
+# The template fork is its own git repo, cloned in by ui/README.md.
+ui/app/
+node_modules/
+dist/
+
+# --- misc -------------------------------------------------------------------
+.DS_Store
+Thumbs.db
+outputs/
+*.log

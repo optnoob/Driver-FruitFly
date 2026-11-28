@@ -1,0 +1,45 @@
+{
+  "ignored_paths": [
+    "__pycache__/",
+    "*.py[cod]",
+    "*.so",
+
+    "*.csv",
+    "*.pickle",
+    "*.xlsx",
+    "*.png",
+
+    "test/",
+    ".cache/",
+    ".coverage*",
+
+    "build/",
+    "dist/",
+    "*.egg-info/",
+
+    ".env",
+    ".venv/",
+    "env/",
+    "venv/",
+    "Test/",
+
+    ".ipynb_checkpoints/",
+
+    ".idea/",
+    "*.iml",
+
+    ".mypy_cache/",
+    ".pytest_cache/",
+    ".tox/",
+
+    "click_learn/",
+    "Code/DoNothingV2/",
+    "Code/DSiC_env6Ja/",
+    "Code/DSiC_env6Jb/",
+
+    "*.png",
+    "*.csv",
+    "__pycache__/"
+  ],
+  "max_file_size_kb": 200
+}

@@ -1,0 +1,155 @@
+/* FruitFlyLight additions. Import after the template's own style.css so these
+   win on specificity ties:  @import './flylight.css';
+
+   Deliberately neutral: the template owns the palette. Only the `invented`
+   tag is given a loud colour, because that distinction is the point. */
+
+:root {
+  --fl-invented: #d97706; /* amber — a claim about provenance, not a warning */
+  --fl-measured: #0891b2;
+  --fl-dim: color-mix(in oklab, currentColor 55%, transparent);
+  --fl-rule: color-mix(in oklab, currentColor 15%, transparent);
+}
+
+/* --- provenance tags ---------------------------------------------------- */
+
+.tag {
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 0.1em 0.45em;
+  border-radius: 3px;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.tag-invented {
+  color: var(--fl-invented);
+  border: 1px solid color-mix(in oklab, var(--fl-invented) 45%, transparent);
+}
+.tag-measured {
+  color: var(--fl-measured);
+  border: 1px solid color-mix(in oklab, var(--fl-measured) 45%, transparent);
+}
+
+.caveat {
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--fl-dim);
+  margin: 0.4rem 0 0.8rem;
+}
+
+/* --- panel scaffolding ------------------------------------------------- */
+
+.panel-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.status {
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+.status-live { color: var(--fl-measured); }
+.status-connecting { color: var(--fl-dim); }
+.status-disconnected { color: var(--fl-invented); }
+
+/* --- environment view -------------------------------------------------- */
+
+.env-frame {
+  display: block;
+  width: 100%;
+  /* The env render is pixel data at the fly's input resolution; smoothing it
+     would misrepresent what the retina actually receives. */
+  image-rendering: pixelated;
+  border: 1px solid var(--fl-rule);
+  border-radius: 4px;
+  aspect-ratio: 2 / 1;
+  object-fit: contain;
+}
+.env-frame-empty {
+  display: grid;
+  place-items: center;
+  font-size: 0.8rem;
+  color: var(--fl-dim);
+}
+
+/* --- rates table ------------------------------------------------------- */
+
+.rates {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr));
+  gap: 0.5rem 1rem;
+  margin: 0.6rem 0 1rem;
+}
+.rates div { min-width: 0; }
+.rates dt {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--fl-dim);
+}
+.rates dd {
+  margin: 0.1rem 0 0;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.95rem;
+}
+
+/* --- signed gauges ----------------------------------------------------- */
+
+.gauge { margin: 0.5rem 0; }
+.gauge-label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.75rem;
+  color: var(--fl-dim);
+}
+.gauge-value {
+  font-variant-numeric: tabular-nums;
+  color: currentColor;
+}
+.gauge-track {
+  position: relative;
+  height: 6px;
+  margin-top: 0.25rem;
+  border-radius: 3px;
+  background: var(--fl-rule);
+  overflow: hidden;
+}
+.gauge-midline {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: color-mix(in oklab, currentColor 35%, transparent);
+}
+.gauge-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--fl-invented); /* a decoded command, not a measurement */
+  transition: left 120ms linear, width 120ms linear;
+}
+
+.aversive {
+  font-size: 0.85rem;
+  padding: 0.5rem 0.7rem;
+  border-left: 2px solid var(--fl-invented);
+  background: color-mix(in oklab, var(--fl-invented) 7%, transparent);
+}
+
+.attribution-data {
+  font-size: 0.72rem;
+  color: var(--fl-dim);
+  border-top: 1px solid var(--fl-rule);
+  padding-top: 0.6rem;
+  margin-top: 1rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gauge-fill { transition: none; }
+}

@@ -1,0 +1,75 @@
+[project]
+name = "flylight"
+version = "0.1.0"
+description = "MaleCNS v1.0 connectome in HighwayEnv, with simsec action accounting"
+requires-python = ">=3.12"
+license = { text = "MIT" }
+dependencies = [
+    "numpy>=2.0",
+    "loguru>=0.7",       # structured logging (CLAUDE.md §2); no bare print()
+    "pyarrow>=17.0",     # repo/feather_repo.py only
+    "scipy>=1.14",       # CSR assembly in service/graph_builder.py
+    "pandas>=2.2",       # repo layer + Simsec_bank.get_balanceAll
+    "highway-env>=1.10", # repo/env_adapter.py only
+    "gymnasium>=1.0",
+    "websockets>=13.0",  # api/ws_server.py only
+    "pillow>=10.4",      # JPEG-encodes the env render for the UI
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.3", "ruff>=0.7", "mypy>=1.13", "maturin>=1.7"]
+
+[project.scripts]
+flylight = "flylight.api.cli:main"
+
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["flylight*"]
+
+# --- lint -----------------------------------------------------------------
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "N", "UP", "B", "SIM", "ANN", "T20", "RET", "PTH"]
+# N801/N802: Simsec_bank / futures / isClearWithdrawn / get_balanceAll keep the
+# upstream AnchorAS names on purpose, so the two repos can be read side by side.
+ignore = ["ANN401"]
+
+[tool.ruff.lint.per-file-ignores]
+# Simsec_bank / Actsec_bank / futures / isClearWithdrawn / get_balanceAll keep
+# the upstream AnchorAS_env06 names verbatim so the two repos can be read side
+# by side. See docs/ACTSEC.md.
+"flylight/bank/*.py" = ["N801", "N802", "N803"]
+# T201: a CLI's stdout IS its product, not diagnostics. The schema table and
+# the calibration sweep are meant to be read by a person; routing them through
+# the logger would wreck the formatting. loguru is still used for diagnostics
+# in the same file. CLAUDE.md §2's intent is "no print() as logging".
+"flylight/api/cli.py" = ["T201"]
+# N815: ActivityFrame / Telemetry field names are a cross-language contract
+# with ui/overlay/src/lib/flyStream.ts. Renaming them to snake_case here would
+# just move the mismatch into a serialisation shim.
+"flylight/types/activity.py" = ["N815"]
+"tests/*" = ["ANN"]
+
+# --- types ----------------------------------------------------------------
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_unreachable = true
+# Third-party stubs we do not control.
+[[tool.mypy.overrides]]
+module = [
+    "highway_env.*", "gymnasium.*", "pyarrow.*", "scipy.*", "pandas.*",
+    "flylight_kernel.*",
+]
+ignore_missing_imports = true
+
+# --- tests ----------------------------------------------------------------
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers"

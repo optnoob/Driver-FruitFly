@@ -1,0 +1,52 @@
+{
+  "dataset": "malecns_v1",
+  "release": "MaleCNS v1.0",
+  "sex": "male",
+  "coverage": "brain and ventral nerve cord",
+  "license": "CC BY 4.0",
+  "attribution": "FlyEM / HHMI Janelia, University of Cambridge, MRC Laboratory of Molecular Biology, Google Research",
+  "project": "https://male-cns.janelia.org/",
+  "paper": "https://doi.org/10.1016/j.cell.2026.08.015",
+  "total_bytes": 1105954816,
+  "_note": "sha256 fields are empty until first download. Fill them from the values build_graph.py writes into data/derived/manifest.json, then this file becomes the lock.",
+  "files": {
+    "edges": {
+      "filename": "connectome-weights-male-cns-v1.0-minconf-0.5.feather",
+      "url": "https://storage.googleapis.com/flyem-male-cns/v1.0/connectome-data/flat-connectome/connectome-weights-male-cns-v1.0-minconf-0.5.feather",
+      "approx_mb": 1002,
+      "contents": "directed edge list: presynaptic body, postsynaptic body, synapse count",
+      "sha256": ""
+    },
+    "annotations": {
+      "filename": "body-annotations-male-cns-v1.0-minconf-0.5.feather",
+      "url": "https://storage.googleapis.com/flyem-male-cns/v1.0/connectome-data/flat-connectome/body-annotations-male-cns-v1.0-minconf-0.5.feather",
+      "approx_mb": 13,
+      "contents": "body ids, superclass, cell type, soma position",
+      "sha256": ""
+    },
+    "neurotransmitters": {
+      "filename": "body-neurotransmitters-male-cns-v1.0.feather",
+      "url": "https://storage.googleapis.com/flyem-male-cns/v1.0/connectome-data/flat-connectome/body-neurotransmitters-male-cns-v1.0.feather",
+      "approx_mb": 41,
+      "contents": "per-neuron predicted neurotransmitter, used for edge sign",
+      "sha256": ""
+    }
+  },
+  "upstream_filters": {
+    "synapse_confidence_threshold": 0.5,
+    "note": "Only annotated neuronal entries become nodes; other segmentation objects remain in the raw data. Autapses were not excluded upstream."
+  },
+  "our_policy": {
+    "nodes": "every entry with an assigned superclass, including uncertain 'tbc'; glia dropped. No requirement to be traced or typed.",
+    "edges": "all released edges among kept nodes. No weight threshold, no removal of self-connections.",
+    "edge_sign": "from the PREsynaptic neuron's predicted neurotransmitter. Acetylcholine +1; GABA and glutamate -1; monoamines and unknown 0.",
+    "matches": "doomfly's documented node and edge policy, so the two are comparable"
+  },
+  "download": [
+    "mkdir -p data/malecns_v1",
+    "cd data/malecns_v1",
+    "curl -LO https://storage.googleapis.com/flyem-male-cns/v1.0/connectome-data/flat-connectome/body-annotations-male-cns-v1.0-minconf-0.5.feather",
+    "curl -LO https://storage.googleapis.com/flyem-male-cns/v1.0/connectome-data/flat-connectome/body-neurotransmitters-male-cns-v1.0.feather",
+    "curl -LO https://storage.googleapis.com/flyem-male-cns/v1.0/connectome-data/flat-connectome/connectome-weights-male-cns-v1.0-minconf-0.5.feather"
+  ]
+}
