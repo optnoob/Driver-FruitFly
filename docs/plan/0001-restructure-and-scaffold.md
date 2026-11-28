@@ -1,6 +1,6 @@
 # Plan 0001 — Restructure into layers, add actsec accounting
 
-Status: **A–B done; C–F not started** (scope agreed: stop after B for review)
+Status: **DONE** — all of A–F complete, 2026-11-28
 Created: 2026-11-27
 Supersedes: the flat `sim/` scaffold from the first pass
 
@@ -243,10 +243,58 @@ above. It now distinguishes absent tables from wrong guesses.
 it alone, without reaching back into runner state (§3).
 
 ### F. Close out
-- [ ] F1 Delete `sim/` once every test passes against the new tree.
-- [ ] F2 Update `README.md` (§4: setup/scope) and `ui/README.md` paths.
-- [ ] F3 Run ruff + mypy strict + pytest; record results here.
-- [ ] F4 Mark this plan done and archive it.
+- [x] F0 `git init` + baseline commit. The repo had **no version control**, so
+      deleting `sim/` would have been unrecoverable (§5). `.gitignore` extended
+      to exclude `*.egg-info/`, `.idea/`, `.mypy_cache/` and the Claude lock
+      file, which the first `git add -A` had picked up.
+- [x] F1 Deleted `sim/` (9 files) and `tests/test_interfaces.py` (21 tests).
+      Verified first that every `sim/` module has a `flylight/` equivalent and
+      that nothing outside that legacy test file imported it. Recoverable from
+      commit `b106e1d`.
+- [x] F2 `README.md` updated: status, layer table, and a getting-started
+      section split by what each step actually needs (nothing / the 1.05 GB
+      download / the Rust toolchain).
+- [x] F3 Final: ruff clean, mypy strict clean on 28 files, **173 passed**.
+- [x] F4 Plan complete.
+
+### F results
+
+```
+ruff check flylight tests   All checks passed
+mypy flylight (strict)      Success: no issues found in 28 source files
+pytest tests/               173 passed
+```
+
+173 rather than 194 because the 21 legacy `sim/` tests went with `sim/`. Those
+assertions were not lost: each was reimplemented against the layered tree in
+`tests/test_service.py` during stage D.
+
+Production code: 3,164 lines across `flylight/`, largest file 251 lines.
+
+## Status: COMPLETE
+
+All of A–F done. Every layer in CLAUDE.md §3 exists, each external SDK has
+exactly one adapter, and the whole suite runs with no connectome download, no
+Rust toolchain and no GPU.
+
+## What this plan deliberately did not touch
+
+- **The Rust kernel is never exercised.** `kernel_adapter` is validated only
+  against a `FakeKernel`. `kernel/src/lib.rs` has not been compiled once.
+- **Every `TODO(schema)` is still a guess.** The feather column names and the
+  `R1`-`R6` / `DNp20` / `DNpe017` / `PPL101` vocabulary are unverified until
+  `probe-schema` runs on the real download.
+- **`syn_gain` is uncalibrated**, so the central question — whether this
+  network has a usable operating point at all — remains open
+  (ARCHITECTURE.md §7 question 4).
+- **Plasticity** (`KC → MBON11`) is out of scope; v0 is the fixed-weight
+  baseline.
+
+## Next plan
+
+0002: install the Rust toolchain, build the kernel, download the connectome,
+run `probe-schema` and `build-graph`, then `calibrate`. That is the first point
+at which this project can fail for a real reason rather than a missing file.
 
 ## Validation status
 

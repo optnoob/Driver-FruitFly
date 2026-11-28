@@ -5,8 +5,8 @@ neurons in a Rust kernel, driving a car in Farama's
 [HighwayEnv](https://github.com/Farama-Foundation/HighwayEnv), streamed live to
 a browser workbench.
 
-**Status: all five layers built and green (194 tests).** See
-[`docs/plan/0001`](docs/plan/0001-restructure-and-scaffold.md).
+**Status: all five layers built and green (173 tests).** See
+[`docs/plan/0001`](docs/plan/0001-restructure-and-scaffold.md) (complete).
 The connectome is not downloaded and the Rust toolchain is not installed, so
 nothing end-to-end runs yet. Every column name in `repo/feather_repo.py` is a
 guess marked `TODO(schema)` until `probe-schema` runs against the real files.
@@ -37,7 +37,6 @@ flylight/
   repo/              IO + SDK adapters               -> types        [done]
   service/           business logic                  -> types/repo/bank [done]
   api/               WebSocket + CLI                 -> types/service [done]
-sim/                 the old flat scaffold; deleted at plan step F1
 ui/overlay/src/      drop-ins for the forked template
 docs/
   ARCHITECTURE.md    layers, procedure contracts, the tick
