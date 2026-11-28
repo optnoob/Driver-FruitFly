@@ -1,9 +1,12 @@
 /**
  * Environment panel — the template's designated swap point.
  *
- * Shows the HighwayEnv render the fly is actually seeing, plus the two
+ * Shows the HighwayEnv frame the fly is actually being shown, plus the two
  * invented interfaces that turn pixels into steering. Every number the brain
  * did not measure is labelled.
+ *
+ * Keeps the template's `{time}` prop so App.tsx needs no change here; `time`
+ * is used only as the fallback display when no worker is connected.
  */
 
 import { useFlyStream } from '../lib/flyStream'
@@ -12,12 +15,12 @@ import type { FlyFrame, Status } from '../lib/flyStream'
 const STATUS_TEXT: Record<Status, string> = {
   connecting: 'connecting to sim worker…',
   live: 'live',
-  disconnected: 'no sim worker — start `python -I sim/loop.py`',
+  disconnected: 'no sim worker — run `python start.py`',
 }
 
 /** Signed bar for values in [-1, 1], centred at zero. */
-function Gauge({ label, value, unit }: { label: string; value: number; unit?: string }) {
-  const pct = Math.abs(value) * 50
+function Gauge({ label, value }: { label: string; value: number }) {
+  const pct = Math.min(Math.abs(value), 1) * 50
   return (
     <div className="gauge">
       <div className="gauge-label">
@@ -25,24 +28,20 @@ function Gauge({ label, value, unit }: { label: string; value: number; unit?: st
         <span className="gauge-value">
           {value >= 0 ? '+' : ''}
           {value.toFixed(2)}
-          {unit}
         </span>
       </div>
       <div className="gauge-track">
         <div className="gauge-midline" />
         <div
           className="gauge-fill"
-          style={{
-            left: value < 0 ? `${50 - pct}%` : '50%',
-            width: `${pct}%`,
-          }}
+          style={{ left: value < 0 ? `${50 - pct}%` : '50%', width: `${pct}%` }}
         />
       </div>
     </div>
   )
 }
 
-function Telemetry({ frame }: { frame: FlyFrame }) {
+function Readout({ frame }: { frame: FlyFrame }) {
   const t = frame.telemetry
   const asym = t.rate_steer_right_hz - t.rate_steer_left_hz
 
@@ -67,7 +66,10 @@ function Telemetry({ frame }: { frame: FlyFrame }) {
         </div>
         <div>
           <dt>asymmetry</dt>
-          <dd>{asym >= 0 ? '+' : ''}{asym.toFixed(1)} Hz</dd>
+          <dd>
+            {asym >= 0 ? '+' : ''}
+            {asym.toFixed(1)} Hz
+          </dd>
         </div>
         <div>
           <dt>DNpe017</dt>
@@ -102,7 +104,7 @@ function Telemetry({ frame }: { frame: FlyFrame }) {
       <dl className="rates">
         <div>
           <dt>active cells</dt>
-          <dd>{frame.activeCells.toLocaleString()}</dd>
+          <dd>{frame.activeCells.toLocaleString('en-US')}</dd>
         </div>
         <div>
           <dt>peak rate</dt>
@@ -120,10 +122,12 @@ function Telemetry({ frame }: { frame: FlyFrame }) {
 
       {t.aversiveActive && (
         <p className="aversive">
-          PPL101 aversive current active <span className="tag tag-invented">invented</span>
+          PPL101 aversive current active{' '}
+          <span className="tag tag-invented">invented</span>
           <br />
           <span className="caveat">
-            Plasticity is off in v0 — this signal is visible but changes nothing.
+            Plasticity is off in v0 — this signal is visible but changes
+            nothing.
           </span>
         </p>
       )}
@@ -131,15 +135,14 @@ function Telemetry({ frame }: { frame: FlyFrame }) {
   )
 }
 
-export default function Environment() {
+export function Environment({ time }: { time: number }) {
   const { frame, status, rejected } = useFlyStream()
 
   return (
-    <section className="panel environment">
-      <header className="panel-head">
-        <h2>Environment — HighwayEnv</h2>
+    <div className="environment">
+      <div className="panel-head">
         <span className={`status status-${status}`}>{STATUS_TEXT[status]}</span>
-      </header>
+      </div>
 
       {frame?.envFrame ? (
         <img
@@ -149,13 +152,15 @@ export default function Environment() {
         />
       ) : (
         <div className="env-frame env-frame-empty">
-          {status === 'live' ? 'worker connected, awaiting first frame' : 'no signal'}
+          {status === 'live'
+            ? 'worker connected, awaiting first frame'
+            : `no signal · ${time.toFixed(1)} s`}
         </div>
       )}
 
       {/* Never render a stale frame as if it were current. */}
       {frame && status === 'live' ? (
-        <Telemetry frame={frame} />
+        <Readout frame={frame} />
       ) : (
         <p className="caveat">
           No model connected, so no activity is shown. The brain view displays
@@ -166,6 +171,6 @@ export default function Environment() {
       {rejected > 0 && (
         <p className="caveat">{rejected} frame(s) rejected by the validator</p>
       )}
-    </section>
+    </div>
   )
 }

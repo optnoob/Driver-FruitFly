@@ -49,6 +49,15 @@ def body_ids(n: int = N) -> np.ndarray:
 
 
 # --- frame building -----------------------------------------------------
+#
+# The frame shape is a CROSS-LANGUAGE CONTRACT with the template's
+# src/lib/replay.ts:
+#
+#     type ActivityFrame = { time: number; values: [number, number][] }
+#
+# An earlier version of these tests asserted a shape I had guessed at
+# ({t, bodyIds[], values[]}) without reading the template, so they passed while
+# being wrong in every field name. They now assert the real thing.
 
 def test_frame_reports_only_active_cells() -> None:
     counts = np.zeros(N, dtype=np.uint32)
@@ -56,10 +65,32 @@ def test_frame_reports_only_active_cells() -> None:
 
     frame = build_activity_frame(tick_with(counts), body_ids(), top_k=10)
     assert frame.activeCells == 3
-    assert set(frame.bodyIds) == {700_001, 700_005, 700_009}
+    assert set(frame.body_ids) == {700_001, 700_005, 700_009}
     # 5 spikes in a 200 ms window = 25 Hz, and it is the frame peak.
     assert frame.peakRateHz == pytest.approx(25.0)
-    assert max(frame.values) == pytest.approx(1.0)
+    assert max(v for _, v in frame.values) == pytest.approx(1.0)
+
+
+def test_frame_time_is_in_seconds_not_simsec() -> None:
+    """template 的時鐘是秒;送 simsec 會讓時間軸快 1000 倍。"""
+    counts = np.zeros(N, dtype=np.uint32)
+    counts[0] = 1
+    # tick_with uses simsec=400, i.e. 0.4 s of simulated time.
+    assert build_activity_frame(tick_with(counts), body_ids(), top_k=10).time == (
+        pytest.approx(0.4)
+    )
+
+
+def test_frame_values_are_id_value_pairs() -> None:
+    """不是兩個平行陣列 —— BrainScene 直接解構 [id, value]。"""
+    counts = np.zeros(N, dtype=np.uint32)
+    counts[3] = 2
+
+    values = build_activity_frame(tick_with(counts), body_ids(), top_k=10).values
+    assert len(values) == 1
+    body_id, value = values[0]
+    assert body_id == 700_003
+    assert value == pytest.approx(1.0)
 
 
 def test_frame_values_are_relative_to_the_frame_peak() -> None:
@@ -67,8 +98,7 @@ def test_frame_values_are_relative_to_the_frame_peak() -> None:
     counts = np.zeros(N, dtype=np.uint32)
     counts[[0, 1]] = [2, 4]
 
-    frame = build_activity_frame(tick_with(counts), body_ids(), top_k=10)
-    pairs = dict(zip(frame.bodyIds, frame.values, strict=True))
+    pairs = dict(build_activity_frame(tick_with(counts), body_ids(), top_k=10).values)
     assert pairs[700_001] == pytest.approx(1.0)
     assert pairs[700_000] == pytest.approx(0.5)
 
@@ -77,8 +107,8 @@ def test_frame_respects_top_k() -> None:
     counts = np.arange(1, N + 1, dtype=np.uint32)
     frame = build_activity_frame(tick_with(counts), body_ids(), top_k=3)
 
-    assert len(frame.bodyIds) == 3
-    assert set(frame.bodyIds) == {700_009, 700_010, 700_011}
+    assert len(frame.values) == 3
+    assert set(frame.body_ids) == {700_009, 700_010, 700_011}
     # activeCells 仍報真實總數,不是被截斷後的數量。
     assert frame.activeCells == N
 
@@ -88,7 +118,6 @@ def test_silent_brain_yields_an_empty_frame() -> None:
     frame = build_activity_frame(
         tick_with(np.zeros(N, dtype=np.uint32)), body_ids(), top_k=10
     )
-    assert frame.bodyIds == []
     assert frame.values == []
     assert frame.peakRateHz == 0.0
     assert frame.activeCells == 0
@@ -106,16 +135,16 @@ def test_frame_carries_telemetry_and_provenance() -> None:
 
     frame = build_activity_frame(
         tick_with(counts), body_ids(), top_k=10,
-        provenance={"dataset": "MaleCNS v1.0"},
+        provenance={"nNeurons": 166_700},
     )
     assert frame.telemetry.rate_steer_right_hz == 9.0
     assert frame.telemetry.collisions == 1
     assert frame.telemetry.actions == 7
-    assert frame.provenance["dataset"] == "MaleCNS v1.0"
+    assert frame.provenance["nNeurons"] == 166_700
 
 
 def test_frame_serialises_to_the_typescript_contract() -> None:
-    """欄位名是跨語言契約,對應 ui/overlay/src/lib/flyStream.ts。"""
+    """這個測試就是我原本該先寫的那個。欄位名與 values 的形狀都要釘住。"""
     counts = np.zeros(N, dtype=np.uint32)
     counts[0] = 1
 
@@ -123,9 +152,14 @@ def test_frame_serialises_to_the_typescript_contract() -> None:
         build_activity_frame(tick_with(counts), body_ids(), top_k=10).to_dict()
     ))
     assert set(payload) == {
-        "t", "bodyIds", "values", "peakRateHz", "activeCells", "windowMs",
+        "time", "values", "peakRateHz", "activeCells", "windowMs",
         "telemetry", "provenance", "envFrame",
     }
+    # replay.ts: every entry is a 2-element [safe integer, number in [0,1]].
+    for pair in payload["values"]:
+        assert isinstance(pair, list) and len(pair) == 2
+        assert isinstance(pair[0], int)
+        assert 0.0 <= pair[1] <= 1.0
     assert set(payload["telemetry"]) >= {
         "rate_steer_left_hz", "rate_steer_right_hz", "rate_throttle_hz",
         "throttle", "steering", "speed", "envReward", "crashed",
@@ -136,18 +170,27 @@ def test_frame_serialises_to_the_typescript_contract() -> None:
 
 def test_duplicate_body_ids_are_rejected() -> None:
     """UI 端的 validator 會拒絕,但不該讓它先收到壞資料。"""
-    with pytest.raises(ValueError, match="duplicates"):
+    with pytest.raises(ValueError, match="duplicate body ID"):
         ActivityFrame(
-            t=0.0, bodyIds=[1, 1], values=[0.5, 0.5], peakRateHz=1.0,
+            time=0.0, values=[(1, 0.5), (1, 0.5)], peakRateHz=1.0,
             activeCells=2, windowMs=200.0, telemetry=_blank_telemetry(),
         )
 
 
-def test_ragged_frame_is_rejected() -> None:
-    with pytest.raises(ValueError, match="same length"):
+def test_unnormalised_values_are_rejected() -> None:
+    """replay.ts 要求 [0, 1];超出範圍在這裡就要擋掉。"""
+    with pytest.raises(ValueError, match=r"outside \[0, 1\]"):
         ActivityFrame(
-            t=0.0, bodyIds=[1, 2], values=[0.5], peakRateHz=1.0,
-            activeCells=2, windowMs=200.0, telemetry=_blank_telemetry(),
+            time=0.0, values=[(1, 1.5)], peakRateHz=1.0,
+            activeCells=1, windowMs=200.0, telemetry=_blank_telemetry(),
+        )
+
+
+def test_negative_time_is_rejected() -> None:
+    with pytest.raises(ValueError, match="non-negative"):
+        ActivityFrame(
+            time=-1.0, values=[], peakRateHz=0.0,
+            activeCells=0, windowMs=200.0, telemetry=_blank_telemetry(),
         )
 
 
@@ -216,7 +259,9 @@ def test_a_client_receives_the_frame(broadcaster: Broadcaster) -> None:
     asyncio.run(client())
 
     assert len(received) == 1
-    assert received[0]["bodyIds"] == [700_003]
+    # Over the wire, values are [id, value] pairs - the template's shape.
+    assert received[0]["values"] == [[700_003, 1.0]]
+    assert received[0]["time"] == pytest.approx(0.4)
     assert received[0]["peakRateHz"] == pytest.approx(20.0)
     assert received[0]["telemetry"]["speed"] == 22.0
 
@@ -298,3 +343,16 @@ def test_missing_data_fails_with_one_line_not_a_traceback(
 
 def test_build_graph_without_data_returns_nonzero(no_data: None) -> None:
     assert main(["build-graph"]) == 1
+
+
+def test_port_in_use_names_the_real_cause(broadcaster: Broadcaster) -> None:
+    """啟動失敗在背景 thread,呼叫端只會看到 timeout —— 真正的原因要被講出來。
+
+    佔用 port 最常見的來源就是上一個 worker 沒被收掉。
+    """
+    second = Broadcaster(broadcaster.cfg)
+    try:
+        with pytest.raises(OSError, match="already in use"):
+            second.start(timeout=5.0)
+    finally:
+        second.stop()

@@ -30,6 +30,9 @@ class Broadcaster:
         # loop.stop():後者會讓 asyncio.run 以
         # "Event loop stopped before Future completed" 收場。
         self._shutdown: asyncio.Event | None = None
+        # 啟動失敗發生在背景 thread,呼叫端看不到。存下來,讓 start() 能把真正
+        # 的原因(通常是 port 被佔用)講出來,而不是只給一個 timeout。
+        self._startup_error: BaseException | None = None
         self.sent = 0
         self.dropped = 0
 
@@ -43,8 +46,25 @@ class Broadcaster:
             target=self._run_loop, name="flylight-ws", daemon=True
         )
         self._thread.start()
-        if not self._ready.wait(timeout):
-            raise TimeoutError(f"websocket server did not start within {timeout}s")
+        started = self._ready.wait(timeout)
+
+        # _run_loop sets _ready on failure too, so the error check has to come
+        # first - otherwise a bind failure looks like a successful start.
+        error = self._startup_error
+        if error is None and started:
+            return
+
+        if isinstance(error, OSError) and error.errno in (48, 98, 10048):
+            # EADDRINUSE on macOS / Linux / Windows respectively.
+            raise OSError(
+                f"port {self.cfg.port} is already in use - another worker is "
+                "probably still running. Find it with "
+                f"`netstat -ano | grep {self.cfg.port}` and stop that PID, or "
+                "run with --no-stream."
+            ) from error
+        if error is not None:
+            raise RuntimeError(f"websocket server failed to start: {error!r}") from error
+        raise TimeoutError(f"websocket server did not start within {timeout}s")
 
     def _run_loop(self) -> None:
         asyncio.run(self._serve())
@@ -52,7 +72,18 @@ class Broadcaster:
     async def _serve(self) -> None:
         self._loop = asyncio.get_running_loop()
         self._shutdown = asyncio.Event()
-        async with websockets.serve(self._handler, self.cfg.host, self.cfg.port):
+
+        # bind 的錯誤要在這裡抓,而不是包住整個 asyncio.run():後者在收尾時會
+        # 丟 RuntimeError('Event loop is closed'),把真正的 OSError 蓋掉。
+        # 抓到就正常 return,讓 asyncio.run 乾淨結束。
+        try:
+            server = await websockets.serve(self._handler, self.cfg.host, self.cfg.port)
+        except OSError as exc:
+            self._startup_error = exc
+            self._ready.set()  # 解除 start() 的等待,由它回報原因
+            return
+
+        async with server:
             logger.info("ws.listening", url=f"ws://{self.cfg.host}:{self.cfg.port}")
             self._ready.set()
             await self._shutdown.wait()

@@ -92,6 +92,11 @@ python start.py --check    # preflight only, changes nothing
 
 On Windows, `start.cmd` is a double-clickable wrapper.
 
+Two ports: **open <http://localhost:5173>** for the UI. Port **8766** is the
+raw WebSocket data stream — visiting it in a browser gives
+`invalid Connection header: keep-alive`, which is expected; it is not a web
+page. UI setup is in [`ui/README.md`](ui/README.md).
+
 `start.py` is **stdlib only** and does not import `flylight`, so it runs under
 any interpreter and tells you which one to use rather than dying on an
 `ImportError`. It installs and downloads nothing — preflight reports what's

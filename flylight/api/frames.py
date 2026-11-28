@@ -78,12 +78,16 @@ def build_activity_frame(
 
     rates = counts[active] / (tick.window_ms / 1000.0)
     peak = float(rates.max()) if rates.size else 0.0
-    values = rates / peak if peak > 0 else np.zeros_like(rates, dtype=np.float64)
+    normalised = rates / peak if peak > 0 else np.zeros_like(rates, dtype=np.float64)
 
     return ActivityFrame(
-        t=round(float(tick.simsec), 1),
-        bodyIds=[int(b) for b in body_ids[active]],
-        values=[round(float(v), 4) for v in values],
+        # 秒,不是 simsec —— template 的時鐘單位。見 types/activity.py。
+        time=round(float(tick.simsec) / 1000.0, 4),
+        # [bodyId, value] 成對,不是兩個平行陣列。
+        values=[
+            (int(body_id), round(float(value), 4))
+            for body_id, value in zip(body_ids[active], normalised, strict=True)
+        ],
         peakRateHz=round(peak, 2),
         activeCells=n_active,
         windowMs=tick.window_ms,
