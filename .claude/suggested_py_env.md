@@ -20,7 +20,8 @@ PY=/c/Users/USER/miniconda3/envs/fly6/python.exe
 # variable makes every observation all-zero with no error at all.
 #
 # kernel/ (Rust) pins abi3-py312, which matches this interpreter.
-# Rust toolchain is NOT installed yet; `maturin develop --release` cannot run.
+# Rust 1.100.1 IS installed and flylight_kernel is built - see the Rust section
+# at the bottom of this file.
 #
 # Scripts dir is not on PATH, so invoke modules, not entry points:
 #   "$PY" -m pytest tests/ -q
