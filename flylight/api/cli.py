@@ -28,10 +28,18 @@ from flylight.types.config import CONFIG, Config
 
 # ---- helpers -------------------------------------------------------------
 
-def _with_gain(cfg: Config, syn_gain: float | None) -> Config:
-    if syn_gain is None:
+def _tuned(
+    cfg: Config, syn_gain: float | None = None, i_bias: float | None = None
+) -> Config:
+    """套用 LIF 的命令列覆寫。兩者都是 None 時原樣回傳。"""
+    overrides = {
+        k: v
+        for k, v in (("syn_gain", syn_gain), ("i_bias", i_bias))
+        if v is not None
+    }
+    if not overrides:
         return cfg
-    return dataclasses.replace(cfg, lif=dataclasses.replace(cfg.lif, syn_gain=syn_gain))
+    return dataclasses.replace(cfg, lif=dataclasses.replace(cfg.lif, **overrides))
 
 
 def _load_substrate(cfg: Config) -> tuple[object, object]:
@@ -105,7 +113,7 @@ def cmd_bench(args: argparse.Namespace, cfg: Config) -> int:
     from flylight.service.calibration import measure
     from flylight.service.retina import RetinaMap
 
-    cfg = _with_gain(cfg, args.syn_gain)
+    cfg = _tuned(cfg, args.syn_gain, args.i_bias)
     kernel, nodes = _load_substrate(cfg)
 
     # 先給一點視網膜驅動,否則量到的是一個靜默網路的速度。
@@ -140,11 +148,7 @@ def cmd_calibrate(args: argparse.Namespace, cfg: Config) -> int:
     gains = [float(g) for g in args.gains.split(",")]
     results = []
     for gain in gains:
-        tuned = _with_gain(cfg, gain)
-        if args.i_bias is not None:
-            tuned = dataclasses.replace(
-                tuned, lif=dataclasses.replace(tuned.lif, i_bias=args.i_bias)
-            )
+        tuned = _tuned(cfg, gain, args.i_bias)
         kernel, nodes = _load_substrate(tuned)
         photo = nodes.group(*tuned.retina.photoreceptor_types)  # type: ignore[attr-defined]
         if len(photo) == 0:
@@ -185,7 +189,7 @@ def cmd_run(args: argparse.Namespace, cfg: Config) -> int:
     from flylight.repo.env_adapter import HighwayEnvAdapter
     from flylight.service.fly_runner import FlyRunner
 
-    cfg = _with_gain(cfg, args.syn_gain)
+    cfg = _tuned(cfg, args.syn_gain, args.i_bias)
     kernel, nodes = _load_substrate(cfg)
     env = HighwayEnvAdapter(cfg.env, cfg.retina, render=cfg.stream.send_env_frame)
     runner = FlyRunner(kernel, env, nodes, cfg)  # type: ignore[arg-type]
@@ -261,6 +265,19 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
+    def add_lif_overrides(p: argparse.ArgumentParser) -> None:
+        """bench / calibrate / run 共用的 LIF 覆寫(DRY,CLAUDE.md §2)。"""
+        p.add_argument("--syn-gain", type=float, default=None)
+        p.add_argument(
+            "--i-bias", type=float, default=None,
+            help="background current on every neuron. Measured 2026-11-28: with "
+                 "i_bias=0 nothing downstream of the retina fires at ANY "
+                 "syn_gain, because photoreceptors are inhibitory "
+                 "(histaminergic) and there is no tonic activity for them to "
+                 "suppress. Must exceed v_thresh (1.0) for tonic firing. The "
+                 "operating point is 2-dimensional - sweep this too.",
+        )
+
     sub.add_parser("probe-schema", help="print the real feather schemas").set_defaults(
         func=cmd_probe_schema
     )
@@ -270,7 +287,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     bench = sub.add_parser("bench", help="kernel throughput, no env")
     bench.add_argument("--steps", type=int, default=5000)
-    bench.add_argument("--syn-gain", type=float, default=None)
+    add_lif_overrides(bench)
     bench.set_defaults(func=cmd_bench)
 
     cal = sub.add_parser("calibrate", help="sweep syn_gain for the alive band")
@@ -281,21 +298,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="current injected into every R1-R6 cell each step "
              "(must exceed v_thresh to make them fire at all)",
     )
-    cal.add_argument(
-        "--i-bias", type=float, default=None,
-        help="background current on every neuron. Measured 2026-11-28: with "
-             "i_bias=0 nothing downstream of the retina fires at ANY syn_gain, "
-             "because photoreceptors are inhibitory (histaminergic) and there "
-             "is no tonic activity for them to suppress. Needs to exceed "
-             "v_thresh (1.0) for tonic firing. The operating point is "
-             "2-dimensional: sweep this as well as --gains.",
-    )
+    add_lif_overrides(cal)
     cal.set_defaults(func=cmd_calibrate)
 
     run = sub.add_parser("run", help="closed loop, streaming to the UI")
     run.add_argument("--actions", type=int, default=0, help="0 = until interrupted")
     run.add_argument("--no-stream", action="store_true")
-    run.add_argument("--syn-gain", type=float, default=None)
+    add_lif_overrides(run)
     run.set_defaults(func=cmd_run)
 
     export = sub.add_parser("export-actsec", help="read back today's timeline")

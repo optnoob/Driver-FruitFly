@@ -45,11 +45,14 @@ ignore = ["ANN401"]
 # the upstream AnchorAS_env06 names verbatim so the two repos can be read side
 # by side. See docs/ACTSEC.md.
 "flylight/bank/*.py" = ["N801", "N802", "N803"]
-# T201: a CLI's stdout IS its product, not diagnostics. The schema table and
-# the calibration sweep are meant to be read by a person; routing them through
-# the logger would wreck the formatting. loguru is still used for diagnostics
-# in the same file. CLAUDE.md §2's intent is "no print() as logging".
+# T201: a CLI's stdout IS its product, not diagnostics. The schema table, the
+# calibration sweep and the preflight report are meant to be read by a person;
+# routing them through the logger would wreck the formatting. loguru is still
+# used for diagnostics. CLAUDE.md §2's intent is "no print() as logging".
+# start.py additionally cannot import loguru at all - it is stdlib-only by
+# design so it can run on a broken env and still explain itself.
 "flylight/api/cli.py" = ["T201"]
+"start.py" = ["T201"]
 # N815: ActivityFrame / Telemetry field names are a cross-language contract
 # with ui/overlay/src/lib/flyStream.ts. Renaming them to snake_case here would
 # just move the mismatch into a serialisation shim.

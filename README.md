@@ -29,6 +29,7 @@ otherwise.
 Layered per CLAUDE.md §3; imports flow downward only.
 
 ```
+start.py start.cmd   one-click launcher: preflight + run
 kernel/src/lib.rs    Rust: event-driven LIF over a CSR connectome
 flylight/
   log.py             structured logging setup (cross-cutting)        [done]
@@ -81,6 +82,28 @@ passes over 166k floats plus a small sparse scatter.
 there is no CUDA path. 16 cores via rayon is plenty — see above.
 
 ## Getting it running
+
+### One command
+
+```bash
+python start.py            # preflight, then run the loop (+ UI if set up)
+python start.py --check    # preflight only, changes nothing
+```
+
+On Windows, `start.cmd` is a double-clickable wrapper.
+
+`start.py` is **stdlib only** and does not import `flylight`, so it runs under
+any interpreter and tells you which one to use rather than dying on an
+`ImportError`. It installs and downloads nothing — preflight reports what's
+missing plus the exact command to fix it.
+
+Read the warnings. Right now preflight correctly reports that the fly is
+**blind** (13 of 3,377 photoreceptors bound) and that the default
+`i_bias = 0` means nothing downstream of the retina fires at all. It will start
+and show you a car driving; that is not the fly driving it. Try
+`--i-bias 1.05`.
+
+### Manual
 
 Interpreter is `fly6`, a conda clone of `rag` (Python 3.12.9). The env's
 `Scripts/` is not on PATH, so invoke modules rather than entry points — see
