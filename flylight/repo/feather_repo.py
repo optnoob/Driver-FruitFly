@@ -25,14 +25,17 @@ from flylight.types.config import (
 )
 from flylight.types.connectome import NodeTable
 
-# TODO(schema): 全部待 probe_schema 確認。
-COL_PRE = "bodyId_pre"
-COL_POST = "bodyId_post"
-COL_WEIGHT = "weight"
-COL_BODY = "bodyId"
+# 已對 2026-11-28 的真實下載檔驗證過(`flylight probe-schema`)。
+# 注意兩張表的 join key 名稱**不同**:annotations 用 bodyId,
+# neurotransmitters 用 body。別把它們合成一個常數。
+COL_PRE = "body_pre"
+COL_POST = "body_post"
+COL_WEIGHT = "weight"          # int64(突觸數),讀進來才轉 float32
+COL_BODY = "bodyId"            # annotations
+COL_NT_BODY = "body"           # neurotransmitters
 COL_SUPERCLASS = "superclass"
 COL_TYPE = "type"
-COL_SOMA = "somaLocation"  # 也可能是分開的 x / y / z 三欄
+COL_SOMA = "somaLocation"      # list<item: int64>,長度 3
 COL_NT = "consensus_nt"
 
 GLIA_LABELS = frozenset({"glia", "glial"})
@@ -51,7 +54,7 @@ _GUESSES: dict[str, dict[str, str]] = {
         COL_SOMA: "soma xyz, for retinotopy and the UI point cloud",
     },
     "neurotransmitters": {
-        COL_BODY: "join key",
+        COL_NT_BODY: "join key (named `body` here, not `bodyId`)",
         COL_NT: "predicted neurotransmitter -> edge sign",
     },
 }
@@ -184,8 +187,8 @@ class FeatherRepo:
 
     def read_neurotransmitters(self) -> dict[int, str]:
         """bodyId -> 預測的神經傳導物質(小寫)。未預測到的不入表。"""
-        table = self._read("neurotransmitters", [COL_BODY, COL_NT])
-        body = np.asarray(table[COL_BODY], dtype=np.int64)
+        table = self._read("neurotransmitters", [COL_NT_BODY, COL_NT])
+        body = np.asarray(table[COL_NT_BODY], dtype=np.int64)
         labels = self._as_object(table, COL_NT)
         out = {
             int(b): s.lower().strip()

@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 import threading
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -251,13 +252,49 @@ def test_calibrate_takes_a_gain_list() -> None:
     assert args.gains == "0.1,0.2"
 
 
+@pytest.fixture
+def no_data(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """把 repo 指向空目錄。
+
+    原本這兩個測試直接呼叫 main(),靠「資料還沒下載」來斷言失敗路徑。下載完成
+    後它們就壞了 —— 更糟的是 build-graph 真的跑起來,對真實的 data/derived/
+    寫了 205 MB 並讓整個 suite 慢了兩分鐘。測試不該依賴磁碟上有沒有 1 GB 的檔,
+    也不該有真實副作用。
+    """
+    from flylight.repo import feather_repo, graph_repo
+    from flylight.service import graph_builder
+
+    # 先抓住原始 class:下面會把同名 attribute 換掉,factory 若在那之後才查名,
+    # 就會呼叫到自己。
+    real_feather = feather_repo.FeatherRepo
+    real_graph_repo = graph_repo.GraphRepo
+
+    def empty_feather() -> feather_repo.FeatherRepo:
+        return real_feather(
+            tmp_path / "edges.feather",
+            tmp_path / "annotations.feather",
+            tmp_path / "nt.feather",
+        )
+
+    def empty_graph_repo() -> graph_repo.GraphRepo:
+        return real_graph_repo(
+            tmp_path / "graph.npz", tmp_path / "nodes.parquet", tmp_path / "m.json"
+        )
+
+    monkeypatch.setattr(feather_repo, "FeatherRepo", empty_feather)
+    monkeypatch.setattr(graph_builder, "FeatherRepo", empty_feather)
+    monkeypatch.setattr(graph_builder, "GraphRepo", empty_graph_repo)
+
+
 def test_missing_data_fails_with_one_line_not_a_traceback(
-    capsys: pytest.CaptureFixture[str],
+    no_data: None, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """可行動的失敗:使用者該看到一行,不是一串 traceback。"""
     assert main(["probe-schema"]) == 1
-    assert "Traceback" not in capsys.readouterr().out
+    out = capsys.readouterr()
+    assert "Traceback" not in out.out
+    assert "not downloaded" in out.out
 
 
-def test_build_graph_without_data_returns_nonzero() -> None:
+def test_build_graph_without_data_returns_nonzero(no_data: None) -> None:
     assert main(["build-graph"]) == 1

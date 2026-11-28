@@ -22,7 +22,7 @@ from scipy.sparse import coo_matrix
 
 from flylight.repo.feather_repo import FeatherRepo
 from flylight.repo.graph_repo import GraphRepo
-from flylight.types.config import EXCITATORY, INHIBITORY, MODULATORY
+from flylight.types.config import EXCITATORY, INHIBITORY, MODULATORY, UNKNOWN_NT
 from flylight.types.connectome import GraphArrays, GraphManifest, NodeTable
 
 
@@ -101,6 +101,9 @@ class GraphBuilder:
                 tally["inhibitory"] += 1
             elif label in MODULATORY:
                 tally["modulatory"] += 1
+            elif label in UNKNOWN_NT:
+                # 上游明確說「預測不出來」。與缺列同樣處理,但不算未知標籤。
+                tally["unknown_or_absent"] += 1
             else:
                 unrecognised.add(label)
                 tally["unknown_or_absent"] += 1

@@ -4,6 +4,8 @@ build-backend = "maturin"
 
 [project]
 name = "flylight-kernel"
+# 版本由 Cargo.toml 提供,不在兩處各寫一份(DRY,CLAUDE.md §2)。
+dynamic = ["version"]
 requires-python = ">=3.12"
 description = "Event-driven LIF kernel over the MaleCNS v1.0 connectome"
 license = { text = "MIT" }

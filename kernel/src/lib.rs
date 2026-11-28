@@ -7,14 +7,44 @@
 //! The dynamics below are a modelling choice, not measured fly physiology.
 //! See `docs/INTERFACES.md`.
 
-use numpy::{PyArray1, PyArrayMethods, PyReadonlyArray1, PyUntypedArrayMethods};
+use numpy::{PyArray1, PyReadonlyArray1, PyUntypedArrayMethods};
 use pyo3::exceptions::{PyIndexError, PyValueError};
 use pyo3::prelude::*;
-use rayon::prelude::*;
 
-/// Neurons below this count are updated serially — rayon's fork/join overhead
-/// exceeds the work for small graphs (and for unit tests).
-const PARALLEL_THRESHOLD: usize = 8_192;
+// The step function is entirely serial, and that is a measured decision, not an
+// oversight.
+//
+// An earlier version ran the three per-neuron passes through rayon above an
+// 8,192-neuron threshold. Measured on the full MaleCNS graph (166,700 neurons /
+// 25,582,938 edges, 16 logical cores, 2026-11-28):
+//
+//     rayon, 3 parallel ops + chunked collect per step   7.283 ms/step  (0.1x realtime)
+//     serial                                             0.169 ms/step  (5.9x realtime)
+//
+// 43x slower. At a 1 ms timestep the fork/join and per-chunk Vec allocation
+// cost far exceeds three linear passes over ~167k f32 (~2 MB, L2/L3-resident).
+// The giveaway was a 760x jump in cost between N=1,000 (serial path) and
+// N=10,000 (parallel path) for only 10x the data.
+//
+// Parallelism would need a timestep large enough to amortise the sync, which a
+// 1 ms LIF step is not. Do not reintroduce it without a measurement.
+
+/// Values this close to their resting point are snapped exactly to it.
+///
+/// Without this, both `v` and `i_syn` decay geometrically toward zero and reach
+/// the subnormal range (< ~1.18e-38 for f32) after a couple of thousand steps.
+/// Subnormal arithmetic on x86 carries a ~100x penalty, so a QUIET network
+/// becomes drastically slower than a busy one - the exact opposite of what an
+/// event-driven design should do.
+///
+/// Measured on the full graph (2026-11-28), 2,000 steps from a jittered reset:
+///
+///     without the guard   27.126 ms/step
+///     with the guard       0.186 ms/step
+///
+/// 1e-30 is ~8 orders of magnitude above f32's smallest normal, and ~28 orders
+/// below any membrane voltage that means anything here, so nothing real is lost.
+const DENORMAL_GUARD: f32 = 1e-30;
 
 /// Free parameters of the LIF model. None of these are measured values.
 #[pyclass]
@@ -167,12 +197,13 @@ impl Kernel {
         let p = self.params;
 
         // ---- (a) synaptic current decays toward zero -------------------
+        // Snapped to exactly 0 once negligible, or the tail of the decay lands
+        // in the subnormal range. See DENORMAL_GUARD.
         let decay = self.syn_decay;
-        if n >= PARALLEL_THRESHOLD {
-            self.i_syn.par_iter_mut().for_each(|c| *c *= decay);
-        } else {
-            self.i_syn.iter_mut().for_each(|c| *c *= decay);
-        }
+        self.i_syn.iter_mut().for_each(|c| {
+            let decayed = *c * decay;
+            *c = if decayed.abs() < DENORMAL_GUARD { 0.0 } else { decayed };
+        });
 
         // ---- (b) event-driven propagation ------------------------------
         // Serial by design. ~500 spikers x ~153 out-edges is ~77k adds, i.e.
@@ -194,14 +225,14 @@ impl Kernel {
         }
 
         // ---- (c) membrane update, (d) threshold ------------------------
-        // Fused: both are per-neuron. The threshold crossings are collected
-        // per-chunk then concatenated, which keeps (d) parallel without an
-        // atomic push.
+        // Fused: both are per-neuron, one pass, serial. Spikes come out in
+        // ascending index order, which keeps (b)'s row accesses monotonic next
+        // step.
         let k = self.membrane_k;
         let refrac_steps = self.refrac_steps;
 
         // Take the spike buffer out of `self` so the field borrows below cannot
-        // conflict with it; it goes back via `swap` at the end.
+        // conflict with it; it goes back via `replace` at the end.
         let mut spikes_next = std::mem::take(&mut self.spikes_next);
         spikes_next.clear();
 
@@ -211,55 +242,23 @@ impl Kernel {
         let refrac = &mut self.refrac;
         let spike_count = &mut self.spike_count;
 
-        // Chunked so each chunk owns a disjoint index range and can report its
-        // own spikes; chunk size is a cache-residency guess, not tuned.
-        const CHUNK: usize = 16_384;
-
-        let fire = |v: &mut [f32],
-                    refrac: &mut [u16],
-                    spike_count: &mut [u32],
-                    i_syn: &[f32],
-                    ext: &[f32],
-                    base: usize,
-                    out: &mut Vec<u32>| {
-            for i in 0..v.len() {
-                if refrac[i] > 0 {
-                    refrac[i] -= 1;
-                    v[i] = p.v_reset; // clamped for the whole refractory period
-                    continue;
-                }
-                let drive = i_syn[i] + ext[i] + p.i_bias;
-                v[i] += (-(v[i] - p.v_rest) + drive) * k;
-                if v[i] >= p.v_thresh {
-                    v[i] = p.v_reset;
-                    refrac[i] = refrac_steps;
-                    spike_count[i] = spike_count[i].saturating_add(1);
-                    out.push((base + i) as u32);
-                }
+        for i in 0..n {
+            if refrac[i] > 0 {
+                refrac[i] -= 1;
+                v[i] = p.v_reset; // clamped for the whole refractory period
+                continue;
             }
-        };
-
-        if n >= PARALLEL_THRESHOLD {
-            let mut per_chunk: Vec<Vec<u32>> = v
-                .par_chunks_mut(CHUNK)
-                .zip(refrac.par_chunks_mut(CHUNK))
-                .zip(spike_count.par_chunks_mut(CHUNK))
-                .zip(i_syn.par_chunks(CHUNK))
-                .zip(ext.par_chunks(CHUNK))
-                .enumerate()
-                .map(|(ci, ((((vc, rc), sc), ic), ec))| {
-                    let mut out = Vec::new();
-                    fire(vc, rc, sc, ic, ec, ci * CHUNK, &mut out);
-                    out
-                })
-                .collect();
-            // Chunks are in index order, so concatenating keeps spikes sorted —
-            // which in turn keeps (b)'s row accesses monotonic next step.
-            for mut c in per_chunk.drain(..) {
-                spikes_next.append(&mut c);
+            let drive = i_syn[i] + ext[i] + p.i_bias;
+            let next = v[i] + (-(v[i] - p.v_rest) + drive) * k;
+            // Same subnormal guard as (a): an undriven neuron decays toward
+            // v_rest forever, and the tail of that decay is subnormal.
+            v[i] = if (next - p.v_rest).abs() < DENORMAL_GUARD { p.v_rest } else { next };
+            if v[i] >= p.v_thresh {
+                v[i] = p.v_reset;
+                refrac[i] = refrac_steps;
+                spike_count[i] = spike_count[i].saturating_add(1);
+                spikes_next.push(i as u32);
             }
-        } else {
-            fire(v, refrac, spike_count, i_syn, ext, 0, &mut spikes_next);
         }
 
         // `spikes_cur` becomes the scratch buffer for the next step, so both
@@ -267,11 +266,7 @@ impl Kernel {
         self.spikes_next = std::mem::replace(&mut self.spikes_cur, spikes_next);
 
         // ---- external input is per-tick, never sticky ------------------
-        if n >= PARALLEL_THRESHOLD {
-            self.ext.par_iter_mut().for_each(|e| *e = 0.0);
-        } else {
-            self.ext.iter_mut().for_each(|e| *e = 0.0);
-        }
+        self.ext.iter_mut().for_each(|e| *e = 0.0);
 
         self.steps_elapsed += 1;
     }
@@ -381,7 +376,7 @@ impl Kernel {
     /// Spikes per neuron since the last call. Reading clears the accumulator,
     /// so `motor.py` gets exactly one window's worth.
     fn spike_counts<'py>(&mut self, py: Python<'py>) -> Bound<'py, PyArray1<u32>> {
-        let out = PyArray1::from_slice(py, &self.spike_count);
+        let out = PyArray1::from_slice_bound(py, &self.spike_count);
         self.spike_count.iter_mut().for_each(|c| *c = 0);
         out
     }
@@ -389,16 +384,16 @@ impl Kernel {
     /// Spike counts without clearing — for the UI, which must not consume the
     /// window that the motor decoder depends on.
     fn peek_spike_counts<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<u32>> {
-        PyArray1::from_slice(py, &self.spike_count)
+        PyArray1::from_slice_bound(py, &self.spike_count)
     }
 
     /// Indices that fired on the most recent step.
     fn last_spikes<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<u32>> {
-        PyArray1::from_slice(py, &self.spikes_cur)
+        PyArray1::from_slice_bound(py, &self.spikes_cur)
     }
 
     fn voltages<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<f32>> {
-        PyArray1::from_slice(py, &self.v)
+        PyArray1::from_slice_bound(py, &self.v)
     }
 
     /// Clear all state. `jitter` spreads initial voltages over
@@ -507,15 +502,57 @@ mod tests {
         k
     }
 
+    /// A single presynaptic spike must NOT drive a postsynaptic spike.
+    ///
+    /// With the default `syn_gain` of 0.01, a weight of 100 delivers 1.0 of
+    /// current, which decays with `tau_syn` before `tau_m` can integrate it to
+    /// threshold. That is the biologically sensible outcome - one spike rarely
+    /// fires the next cell - and it is exactly why `syn_gain` has to be
+    /// calibrated rather than guessed. See docs/ARCHITECTURE.md question 4.
     #[test]
-    fn propagates_along_an_edge() {
+    fn a_single_spike_does_not_drive_a_spike() {
         let mut k = chain();
-        k.ext[1] = 100.0;
+        k.ext[1] = 100.0; // one step's worth: `ext` is cleared every step
         for _ in 0..20 {
             k.step_once();
         }
         assert!(k.spike_count[1] > 0, "driven neuron never fired");
-        assert!(k.spike_count[0] > 0, "spike did not cross the edge");
+        assert_eq!(k.spike_count[0], 0, "one spike should not reach threshold");
+    }
+
+    /// Sustained drive summates and does cross the edge. This mirrors what
+    /// FlyRunner's slow path does: re-inject every step.
+    #[test]
+    fn propagates_along_an_edge() {
+        let mut k = chain();
+        for _ in 0..200 {
+            k.ext[1] = 100.0; // re-injected each step, as the runner does
+            k.step_once();
+        }
+        assert!(k.spike_count[1] > 0, "driven neuron never fired");
+        assert!(k.spike_count[0] > 0, "repeated spikes did not cross the edge");
+    }
+
+    /// A decaying voltage must reach exactly v_rest, never a subnormal float.
+    ///
+    /// This is a performance regression test wearing a correctness disguise:
+    /// subnormals give the right answer, ~100x slower, so nothing but an
+    /// explicit check catches it. Removing DENORMAL_GUARD makes this fail.
+    #[test]
+    fn decay_does_not_leave_subnormal_values() {
+        let mut k = chain();
+        k.v[0] = 0.1; // undriven, so it decays toward v_rest forever
+        k.i_syn[0] = 0.1;
+        for _ in 0..3000 {
+            k.step_once();
+        }
+        assert_eq!(k.v[0], k.params.v_rest, "voltage tail is not snapped to rest");
+        assert_eq!(k.i_syn[0], 0.0, "synaptic current tail is not snapped to zero");
+        assert!(k.v[0].is_normal() || k.v[0] == 0.0, "v[0] is subnormal");
+        assert!(
+            k.i_syn[0].is_normal() || k.i_syn[0] == 0.0,
+            "i_syn[0] is subnormal"
+        );
     }
 
     #[test]

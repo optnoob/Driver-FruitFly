@@ -1,0 +1,6 @@
+# windows-gnu, not msvc: this machine has no Visual Studio C++ build tools, and
+# rustup bundles the mingw linker for this target. Verified 2026-11-28 - the
+# msvc toolchain fails at link time because it picks up Git's `link` utility
+# instead of MSVC's link.exe.
+[toolchain]
+channel = "stable-x86_64-pc-windows-gnu"

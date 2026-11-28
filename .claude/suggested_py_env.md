@@ -26,3 +26,18 @@ PY=/c/Users/USER/miniconda3/envs/fly6/python.exe
 #   "$PY" -m pytest tests/ -q
 #   "$PY" -m ruff check flylight tests
 #   "$PY" -m mypy flylight
+
+# --- Rust kernel (built 2026-11-28) ---------------------------------------
+export PATH="$PATH:/c/Users/USER/.cargo/bin"
+export PYO3_PYTHON="C:\Users\USER\miniconda3\envs\fly6\python.exe"
+export CONDA_PREFIX="C:\Users\USER\miniconda3\envs\fly6"
+cd kernel && "$PY" -m maturin develop --release
+#
+# rust-toolchain.toml pins stable-x86_64-pc-windows-gnu. The default msvc
+# toolchain CANNOT link here: no Visual Studio C++ build tools, and rustc picks
+# up Git's `link` utility instead of MSVC's link.exe.
+#
+# maturin needs CONDA_PREFIX (it refuses to run without a detected env) and
+# PYO3_PYTHON (pyo3-build-config reports "no Python 3.x interpreter found").
+#
+# cargo test --lib  runs the 7 Rust unit tests.

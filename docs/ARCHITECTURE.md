@@ -248,16 +248,25 @@ not reset across episodes.
 
 ## 7. Open questions
 
-1. **Column names.** Every name in `graph_builder.py` is a guess marked
-   `TODO(schema)` until `cli probe-schema` runs against the real downloads.
-2. **Cell-type vocabulary.** Whether MaleCNS's `type` field literally contains
-   `R1`–`R6`, `DNp20`, `DNpe017`, `PPL101` is load-bearing: if not, the retina,
-   motor and reward interfaces all need remapping.
-3. **`syn_gain`.** No principled value. Calibrate so the resting net sits at a
-   few Hz; that calibration is a free parameter and must be reported.
-4. **Does the net stay stable at all?** A 25M-edge recurrent LIF net with
-   uncalibrated gain either falls silent or saturates. Finding the band between
-   is most of the work, and there may not be one.
+1. ~~**Column names.**~~ Resolved 2026-11-28; 3 of 8 guesses were wrong. See
+   [plan 0002](plan/0002-first-real-run.md) finding 1.
+2. ~~**Cell-type vocabulary.**~~ Resolved. Photoreceptors are a *single* type
+   `R1-R6`, not six. `DNp20` / `DNpe017` / `PPL101` exist with 2 cells each,
+   bilateral. Finding 2.
+3. **`syn_gain`** — still open, and now known to be only half the problem:
+   the operating point is **2-dimensional** in (`i_bias`, `syn_gain`). With
+   `i_bias = 0` nothing downstream of the retina fires at any gain, because
+   photoreceptors are inhibitory and there is no tonic activity to suppress.
+   Finding 6.
+4. **Does the net stay stable at all?** Partially answered. There is a region
+   with 44–99% of cells active at 18–65 Hz, and recurrent inhibition does bite.
+   But 18–65 Hz is far above a fly's few-Hz mean, so no *biologically*
+   plausible operating point has been found yet.
+7. **The retina has no retinotopy.** Only 13 of 3,377 photoreceptors have a
+   soma position, so `RetinaMap`'s PCA binding yields 0.002 pixel coverage — a
+   functionally blind fly, with no error raised. Fix available and better than
+   the original design: bind via the `assignedOlHex1/2` coordinate of each
+   photoreceptor's *postsynaptic* lamina partner. See plan 0002.
 ## 8. Resolved
 
 5. ~~**Sustaining the aversive window.**~~ **Settled at stage D.**

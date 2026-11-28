@@ -108,8 +108,11 @@ def test_missing_positions_are_counted_not_filled(nodes: NodeTable) -> None:
 
 def test_group_matches_types_exactly(nodes: NodeTable) -> None:
     """精確比對:R8 不該被掃進 R1-R6。"""
-    photo = nodes.group("R1", "R2", "R3", "R4", "R5", "R6")
-    assert len(photo) == 601  # 600 + 那顆無座標的 R1
+    # MaleCNS v1.0 把外層感光細胞記成單一個 type "R1-R6"(見 factories.py)。
+    photo = nodes.group("R1-R6")
+    assert len(photo) == 601  # 600 + 那顆無座標的
+    # 逐個 R1…R6 去配會一顆都配不到 —— 這正是真實詞彙踩過的坑。
+    assert len(nodes.group("R1", "R2", "R3", "R4", "R5", "R6")) == 0
     assert nodes.group("R8") is not None
     assert len(nodes.group("R8")) == 0
 

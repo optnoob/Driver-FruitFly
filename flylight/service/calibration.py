@@ -61,21 +61,38 @@ def measure(
     *,
     syn_gain: float = float("nan"),
     warmup_steps: int = 50,
+    drive: tuple[np.ndarray, np.ndarray] | None = None,
 ) -> GainResult:
     """跑 n_steps 並回報發放統計。
 
     warmup 的輸出丟掉:初始電壓抖動造成的開場齊發不是穩態行為。
+
+    `drive` 是 (indices, currents),**每個 step 都重新注入**。沒有它的話這個
+    函式量不到任何東西:kernel 每步清掉 ext,i_bias 預設為 0,所以一個沒有輸入
+    的 LIF 網路在任何 syn_gain 下都靜默 —— 掃描會得到一排 "silent" 而那與
+    gain 無關。有 drive 才是在量「遞迴放大」。
+
+    代價:有 drive 時每步跨一次 FFI(與 FlyRunner 的慢路徑同理)。
     """
     from time import perf_counter
 
     if n_steps <= 0:
         raise ValueError(f"n_steps must be positive, got {n_steps}")
 
-    kernel.run(warmup_steps)
+    def advance(steps: int) -> None:
+        if drive is None:
+            kernel.run(steps)
+            return
+        indices, currents = drive
+        for _ in range(steps):
+            kernel.inject(indices, currents)
+            kernel.run(1)
+
+    advance(warmup_steps)
     kernel.drain_spike_counts()  # 丟掉 warmup
 
     t0 = perf_counter()
-    kernel.run(n_steps)
+    advance(n_steps)
     wall = perf_counter() - t0
 
     counts = np.asarray(kernel.drain_spike_counts(), dtype=np.float64)

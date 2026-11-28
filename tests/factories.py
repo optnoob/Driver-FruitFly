@@ -28,14 +28,18 @@ def make_graph(n: int = 8, seed: int = 0) -> GraphArrays:
 def make_nodes() -> NodeTable:
     """R1-R6 鋪在一個微彎的面上(讓 PCA 有兩個明確主軸),
     加上雙側 DNp20、DNpe017、PPL101,以及一顆沒有量到座標的 soma。
+
+    type 名稱比照 MaleCNS v1.0 的真實詞彙(2026-11-28 驗證):外層感光細胞是
+    **單一個** type "R1-R6",不是 R1…R6 六個。fixture 若用假的詞彙,測試會
+    通過而真實資料一顆都配不到。
     """
     rng = np.random.default_rng(0)
     types: list[str] = []
     xyz: list[tuple[float, float, float]] = []
 
-    for i in range(PHOTO_PER_TYPE * 6):
+    for _ in range(PHOTO_PER_TYPE * 6):
         u, v = rng.uniform(-1, 1), rng.uniform(-1, 1)
-        types.append(f"R{(i % 6) + 1}")
+        types.append("R1-R6")
         xyz.append((u * 100.0, v * 60.0, (u**2 + v**2) * 5.0))
 
     for side in (-1.0, 1.0):
@@ -50,7 +54,7 @@ def make_nodes() -> NodeTable:
         xyz.append((3.0 * j, -5.0, 0.0))
 
     # 缺測量值的 soma:絕不合成,下游必須跳過它。
-    types.append("R1")
+    types.append("R1-R6")
     xyz.append((np.nan, np.nan, np.nan))
 
     n = len(types)

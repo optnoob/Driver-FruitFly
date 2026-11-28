@@ -32,13 +32,33 @@ ACTSEC_DIR: Path = OUTPUTS / "actsec"
 
 # ---- neurotransmitter -> edge sign --------------------------------------
 # 正負號是「突觸前神經元」的屬性,不是突觸的屬性。
+# 標籤取自 MaleCNS v1.0 的 consensus_nt(2026-11-28 清點過實際出現的值)。
 EXCITATORY: frozenset[str] = frozenset({"acetylcholine", "ach"})
-INHIBITORY: frozenset[str] = frozenset({"gaba", "glutamate", "glu"})
-# 單胺類是調節性的:這裡不給它快速離子型的正負號,故權重為 0,只透過
-# 明確的 reward 路徑作用。未預測到的 NT 同樣為 0。
-MODULATORY: frozenset[str] = frozenset(
-    {"dopamine", "serotonin", "octopamine", "tyramine", "histamine"}
+
+# histamine 必須在這裡,不能放進 MODULATORY。
+#
+# 果蠅的感光細胞是組織胺性的,而組織胺在這裡是**快速離子型抑制**:R1-R6 經由
+# ort (HisCl2) 與 HisCl1 這兩個組織胺閘控氯離子通道作用在 L1/L2/L3 上。感光
+# 細胞遇光去極化、釋放組織胺、使 LMC 超極化 —— ON/OFF 通道的符號反轉就是這樣
+# 建起來的。
+#
+# 原先把它歸進 MODULATORY(sign 0)的後果是實測到的:全部 3,377 顆 R1-R6 的
+# 14,785 條出邊權重都是 0,視網膜在電學上與腦完全斷開,syn_gain 掃過四個數量級
+# 發放率都是 1.26 Hz 不動(只有被直接驅動的那 2.0% 在放電)。
+INHIBITORY: frozenset[str] = frozenset(
+    {"gaba", "glutamate", "glu", "histamine"}
 )
+
+# 單胺類是調節性的:不給快速離子型正負號,故權重為 0,只透過明確的 reward
+# 路徑作用。
+MODULATORY: frozenset[str] = frozenset(
+    {"dopamine", "serotonin", "octopamine", "tyramine"}
+)
+
+# 上游明確標為「預測不出來」的值。與「這一列不存在」同樣處理(sign 0),但要
+# 列在這裡 —— 否則它會被當成我們沒見過的標籤而一直發警告,真正的新標籤就被
+# 淹沒了。MaleCNS v1.0 裡有 167 萬列是 unclear(多數不在我們的節點集內)。
+UNKNOWN_NT: frozenset[str] = frozenset({"unclear", "unknown", ""})
 
 # MaleCNS 原生解析度。下游一律用 micron,避免單位歧義。
 NM_PER_VOXEL: float = 8.0
@@ -72,10 +92,16 @@ class RetinaConfig:
 
     # 必須與 env 的 observation_shape 一致(EnvConfig 由此取值)。
     shape: tuple[int, int] = (128, 64)
-    # 視為外層感光細胞的 cell type。先用 inspect/probe 確認真實詞彙再信任這組值。
-    photoreceptor_types: tuple[str, ...] = ("R1", "R2", "R3", "R4", "R5", "R6")
+    # 已對 MaleCNS v1.0 真實詞彙驗證(2026-11-28):外層感光細胞是**單一個**
+    # type "R1-R6"(3,377 顆),不是 R1…R6 六個 type。寫成 R1/R2/... 會一顆都
+    # 配不到。
+    #
+    # 交叉驗證:doomfly 說它用 3,335 個 R1-R6 輸入與 811 個 R8 —— 我們數到
+    # R1-R6 = 3,377,而 R8p + R8y = 330 + 481 = 811,完全吻合。可見 doomfly 的
+    # R8 只取有明確光譜身分的 p/y 兩型,排除 R8d 與 R8_unclear。我們沿用。
+    photoreceptor_types: tuple[str, ...] = ("R1-R6",)
     # R8(色彩)保持未接線:灰階觀測沒有顏色可給它,硬塞亮度等於捏造訊號。
-    color_types: tuple[str, ...] = ("R8",)
+    color_types: tuple[str, ...] = ("R8p", "R8y")
     w_luminance: float = 0.3
     w_motion: float = 0.7  # 蒼蠅視覺以運動為主
     i_photo: float = 2.0   # full drive 時注入的電流峰值

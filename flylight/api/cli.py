@@ -128,15 +128,36 @@ def cmd_bench(args: argparse.Namespace, cfg: Config) -> int:
 
 
 def cmd_calibrate(args: argparse.Namespace, cfg: Config) -> int:
-    """掃 syn_gain,找出「活著」的那條帶。可能找不到 —— 那也是結果。"""
+    """掃 syn_gain,找出「活著」的那條帶。可能找不到 —— 那也是結果。
+
+    驅動用的是全部 R1-R6 細胞(依 index,不要求有 soma 座標),每步重新注入。
+    這裡不需要視網膜拓撲 —— 只需要輸入,所以不受「感光細胞缺座標」的阻塞影響。
+    """
+    import numpy as np
+
     from flylight.service.calibration import alive_band, measure
 
     gains = [float(g) for g in args.gains.split(",")]
     results = []
     for gain in gains:
         tuned = _with_gain(cfg, gain)
-        kernel, _nodes = _load_substrate(tuned)
-        results.append(measure(kernel, args.steps, tuned.lif.dt_ms, syn_gain=gain))  # type: ignore[arg-type]
+        if args.i_bias is not None:
+            tuned = dataclasses.replace(
+                tuned, lif=dataclasses.replace(tuned.lif, i_bias=args.i_bias)
+            )
+        kernel, nodes = _load_substrate(tuned)
+        photo = nodes.group(*tuned.retina.photoreceptor_types)  # type: ignore[attr-defined]
+        if len(photo) == 0:
+            raise ValueError(
+                f"no cells of type {tuned.retina.photoreceptor_types!r} to drive"
+            )
+        drive = (
+            photo.indices,
+            np.full(len(photo), args.drive, dtype=np.float32),
+        )
+        results.append(
+            measure(kernel, args.steps, tuned.lif.dt_ms, syn_gain=gain, drive=drive)  # type: ignore[arg-type]
+        )
 
     print(f"\n{'syn_gain':>12} {'mean Hz':>10} {'active':>8} {'verdict':>10}")
     for r in results:
@@ -255,6 +276,20 @@ def build_parser() -> argparse.ArgumentParser:
     cal = sub.add_parser("calibrate", help="sweep syn_gain for the alive band")
     cal.add_argument("--gains", default="0.001,0.005,0.01,0.05,0.1")
     cal.add_argument("--steps", type=int, default=2000)
+    cal.add_argument(
+        "--drive", type=float, default=2.0,
+        help="current injected into every R1-R6 cell each step "
+             "(must exceed v_thresh to make them fire at all)",
+    )
+    cal.add_argument(
+        "--i-bias", type=float, default=None,
+        help="background current on every neuron. Measured 2026-11-28: with "
+             "i_bias=0 nothing downstream of the retina fires at ANY syn_gain, "
+             "because photoreceptors are inhibitory (histaminergic) and there "
+             "is no tonic activity for them to suppress. Needs to exceed "
+             "v_thresh (1.0) for tonic firing. The operating point is "
+             "2-dimensional: sweep this as well as --gains.",
+    )
     cal.set_defaults(func=cmd_calibrate)
 
     run = sub.add_parser("run", help="closed loop, streaming to the UI")
